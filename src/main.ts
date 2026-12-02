@@ -6,19 +6,16 @@ import { filterByTitle, sortBooks } from './task5-utils';
 import { BookCatalog } from './task6-classes';
 import { Wishlist } from './task7-wishlist';
 import { fetchBooks, saveBook, deleteBook } from './api';
+import { initApp, type BookSource, type AsyncState } from './loading';
 
-type AsyncState<T> =
-  | { status: 'idle' }
-  | { status: 'loading' }
-  | { status: 'success', data: T }
-  | { status: 'error', message: string };
+// Инициализируем избранное сразу, чтобы render не падал
+const savedWishlist = localStorage.getItem('wishlist');
+let wishlist = new Wishlist(savedWishlist ? JSON.parse(savedWishlist) : []);
 
 let state: AsyncState<Book[]> = { status: 'loading' };
-
 let errorMessage = '';
 
 let catalog: BookCatalog;
-let wishlist: Wishlist;
 
 const bookList = document.querySelector('#bookList') as HTMLDivElement;
 const form = document.querySelector('#bookForm') as HTMLFormElement;
@@ -103,6 +100,15 @@ function renderWishlist() {
   });
 }
 
+// Функция publish, которая обновляет состояние и перерисовывает экран
+function publish(next: AsyncState<Book[]>) {
+  state = next;
+  if (next.status === "success") {
+    catalog = new BookCatalog("main", next.data);
+  }
+  render();
+}
+
 function render() {
   bookList.innerHTML = '';
   wishlistContainer.innerHTML = '';
@@ -119,14 +125,6 @@ function render() {
       break;
 
     case 'success':
-      if (!catalog) {
-        catalog = new BookCatalog('main', state.data);
-        const savedWishlist = localStorage.getItem('wishlist');
-        wishlist = new Wishlist(savedWishlist ? JSON.parse(savedWishlist) : []);
-      } else {
-        catalog = new BookCatalog('main', state.data);
-      }
-      
       renderBooks(state.data);
       renderWishlist();
       break;
@@ -138,31 +136,13 @@ function render() {
       
       const retryBtn = document.createElement('button');
       retryBtn.textContent = 'Повторить попытку';
-      retryBtn.addEventListener('click', initApp);
+      retryBtn.addEventListener('click', reload);
       
       errorContainer.append(document.createElement('br'), retryBtn);
       bookList.append(errorContainer);
       break;
   }
 }
-
-async function initApp() {
-  state = { status: 'loading' };
-  render();
-
-  try {
-    const books = await fetchBooks();
-    state = { status: 'success', data: books };
-  } catch (error) {
-    state = { 
-      status: 'error', 
-      message: error instanceof Error ? error.message : 'Неизвестная ошибка' 
-    };
-  }
-  render();
-}
-
-initApp();
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -217,3 +197,20 @@ function refreshList() {
 filterBtn.addEventListener('click', refreshList);
 searchInput.addEventListener('input', refreshList);
 sortBySelect.addEventListener('change', refreshList);
+
+// --- ТОЧКА ЗАПУСКА ---
+
+const memorySource: BookSource = {
+  async load() {
+    return [{ id: "local-1", title: "Солярис", authors: ["Станислав Лем"] }];
+  },
+};
+
+const httpSource: BookSource = { load: fetchBooks };
+
+// Для сдачи работы оставляем httpSource
+const source: BookSource = httpSource;
+const reload = () => initApp(source, publish);
+
+// Запускаем первичную загрузку
+void reload();

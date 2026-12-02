@@ -30,13 +30,47 @@ function mapToServer(book: Book): BookDTO {
   };
 }
 
+// НОВАЯ ФУНКЦИЯ: Проверка данных на границе HTTP
+export function parseBookList(raw: unknown): Book[] {
+  // 1. Корневое значение — массив
+  if (!Array.isArray(raw)) {
+    throw new Error('books: корневое значение должно быть массивом');
+  }
+
+  // 2. Проверяем каждый элемент
+  return raw.map((item, index) => {
+    if (typeof item !== 'object' || item === null) {
+      throw new Error(`books[${index}]: ожидался объект`);
+    }
+
+    const record = item as Record<string, unknown>;
+
+    // 3. Проверяем строковые поля
+    if (typeof record.id !== 'string') throw new Error(`books[${index}].id`);
+    if (typeof record.title !== 'string') throw new Error(`books[${index}].title`);
+    if (typeof record.author !== 'string') throw new Error(`books[${index}].author`);
+
+    // 4. Проверяем числовые поля (если они переданы)
+    if (record.year !== undefined && typeof record.year !== 'number') {
+      throw new Error(`books[${index}].year`);
+    }
+    if (record.rating !== undefined && typeof record.rating !== 'number') {
+      throw new Error(`books[${index}].rating`);
+    }
+
+    // 5. Если все проверки пройдены, безопасно маппим
+    return mapFromServer(record as unknown as BookDTO);
+  });
+}
+
 export async function fetchBooks(): Promise<Book[]> {
   const response = await fetch(API_URL);
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }
-  const dtos: BookDTO[] = await response.json();
-  return dtos.map(mapFromServer);
+  
+  const raw: unknown = await response.json();
+  return parseBookList(raw);
 }
 
 export async function saveBook(book: Book): Promise<Book> {
